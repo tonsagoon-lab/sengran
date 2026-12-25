@@ -17,6 +17,7 @@ import { SearchBox } from "@/components/listings/search-box";
 import { BrowseCard } from "@/components/listings/browse-card";
 import { ShareButton } from "@/components/listings/share-button";
 import { ReportButton } from "@/components/listings/report-button";
+import { StaleListingBanner, isListingOlderThanOneYear } from "@/components/listings/stale-listing-banner";
 import { TopMenuBar } from "@/components/top-menu-bar";
 import { stripHtmlTags } from "@/lib/utils/html";
 import { Badge } from "@/components/ui/badge";
@@ -157,6 +158,9 @@ export default async function ListingDetailPage({ params }: Props) {
     : null;
 
   const isExpired = listing.status === "expired";
+  // Expired listings and listings posted (or last renewed) over a year ago
+  // get a prominent "may no longer be available" banner.
+  const showStaleBanner = isExpired || isListingOlderThanOneYear(listing.published_at);
 
   return (
     <>
@@ -177,11 +181,7 @@ export default async function ListingDetailPage({ params }: Props) {
       {/* TopMenuBar right before image */}
       <TopMenuBar />
 
-      {isExpired && (
-        <div className="bg-amber-50 border-b border-amber-200 px-4 py-2.5 text-center text-sm text-amber-800">
-          ⚠️ ประกาศนี้มีอายุมากกว่า 1 ปี ข้อมูลอาจไม่เป็นปัจจุบัน
-        </div>
-      )}
+      {showStaleBanner && <StaleListingBanner publishedAt={listing.published_at} />}
 
       <div className="mx-auto max-w-6xl px-4 py-8 pb-28 lg:pb-8">
         <div className="flex gap-8 items-start">
