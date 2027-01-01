@@ -77,6 +77,22 @@ export async function getListingBySlug(slug: string): Promise<ListingWithDetails
   return data as ListingWithDetails | null;
 }
 
+/** Admin-only: fetch a listing by slug regardless of status (e.g. hidden). Caller must check privileges. */
+export async function getListingBySlugForAdmin(slug: string): Promise<ListingWithDetails | null> {
+  const { createAdminClient } = await import("@/lib/supabase/admin");
+  const { data } = await createAdminClient()
+    .from("listings")
+    .select(
+      `*, listing_images(id, storage_path, display_order, alt_text),
+       categories(name_th, slug), provinces(name_th, slug),
+       profiles!listings_user_id_fkey(display_name, mobile, line_id, avatar_url)`
+    )
+    .eq("slug", slug)
+    .maybeSingle();
+
+  return data as ListingWithDetails | null;
+}
+
 export async function getMyFavoriteListings(userId: string): Promise<SearchListing[]> {
   const supabase = await createClient();
   // eslint-disable-next-line @typescript-eslint/no-explicit-any

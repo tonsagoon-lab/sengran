@@ -4,7 +4,9 @@ import Script from "next/script";
 import Link from "next/link";
 import Image from "next/image";
 import { Phone, MessageCircle, MapPin, Tag, Eye, Calendar, ExternalLink, UserCircle, Flame } from "lucide-react";
-import { getListingBySlug, getRelatedListings } from "@/lib/db/listings";
+import { getListingBySlug, getListingBySlugForAdmin, getRelatedListings } from "@/lib/db/listings";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { AdminListingBar } from "@/components/listings/admin-listing-bar";
 import { getSiteSetting } from "@/lib/db/admin";
 import { createClient } from "@/lib/supabase/server";
 import { startConversationAction } from "@/lib/actions/messages";
@@ -24,6 +26,13 @@ import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
 
 const BASE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? "https://www.xn--72ch7bybxexd0cc.com";
+
+function isPrivileged(email: string | undefined): boolean {
+  if (!email) return false;
+  const admin = process.env.ADMIN_EMAIL ?? "";
+  const staff = (process.env.STAFF_EMAILS ?? "").split(",").map((e) => e.trim()).filter(Boolean);
+  return email === admin || staff.includes(email);
+}
 
 interface Props {
   params: Promise<{ slug: string }>;
@@ -80,8 +89,28 @@ function computePromoDiscountedPrice(
 
 export default async function ListingDetailPage({ params }: Props) {
   const { slug } = await params;
-  const listing = await getListingBySlug(decodeURIComponent(slug));
+  const decodedSlug = decodeURIComponent(slug);
+
+  // Current user (for message button + admin tools)
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  const isPrivilegedUser = isPrivileged(user?.email ?? undefined);
+
+  // Admin/staff can also open hidden listings (to un-hide them)
+  const listing =
+    (await getListingBySlug(decodedSlug)) ??
+    (isPrivilegedUser ? await getListingBySlugForAdmin(decodedSlug) : null);
   if (!listing) notFound();
+
+  let adminFlags: { isEditorialPick: boolean; isHomeFeatured: boolean } | null = null;
+  if (isPrivilegedUser) {
+    const admin = createAdminClient();
+    const [pick, home] = await Promise.all([
+      admin.from("editorial_picks").select("id").eq("listing_id", listing.id).maybeSingle(),
+      admin.from("home_featured_picks").select("id").eq("listing_id", listing.id).maybeSingle(),
+    ]);
+    adminFlags = { isEditorialPick: !!pick.data, isHomeFeatured: !!home.data };
+  }
 
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
   const sortedImages = [...listing.listing_images].sort(
@@ -129,9 +158,6 @@ export default async function ListingDetailPage({ params }: Props) {
       : {}),
   };
 
-  // Current user (for message button)
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
   const isSeller = user?.id === listing.user_id;
   const sellerId = listing.user_id;
 
@@ -188,6 +214,15 @@ export default async function ListingDetailPage({ params }: Props) {
 
           {/* ── Main content ── */}
           <main className="min-w-0 flex-1 space-y-6 overflow-hidden">
+        {adminFlags && (
+          <AdminListingBar
+            listingId={listing.id}
+            isHidden={listing.status === "hidden"}
+            isEditorialPick={adminFlags.isEditorialPick}
+            isHomeFeatured={adminFlags.isHomeFeatured}
+          />
+        )}
+
         {/* Gallery */}
         <ImageGallery images={sortedImages} supabaseUrl={supabaseUrl} />
 
